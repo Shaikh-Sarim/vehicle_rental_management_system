@@ -1,3 +1,4 @@
+import os
 from fastapi import APIRouter, Depends, Query, UploadFile, File, HTTPException
 from pathlib import Path
 from uuid import uuid4
@@ -17,6 +18,7 @@ from app.schemas.vehicle import (
     VehicleUpdate,
 )
 from app.services.vehicle_category_service import VehicleCategoryService
+from app.services.vehicle_image_storage import upload_vehicle_image_to_blob
 from app.services.vehicle_service import VehicleService
 
 
@@ -122,7 +124,7 @@ async def store_vehicle_images(
             raise HTTPException(status_code=400, detail="Each image must be no larger than 5 MB.")
         if not image_format[1](content):
             raise HTTPException(status_code=400, detail="Image contents do not match the file type.")
-        validated_uploads.append((suffix, content))
+        validated_uploads.append((suffix, image_format[0], content))
 
     if total_size > 20 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="Combined image size must not exceed 20 MB.")
@@ -131,8 +133,16 @@ async def store_vehicle_images(
     if not replace and vehicle.image_path and vehicle.image_path not in image_paths:
         image_paths.insert(0, vehicle.image_path)
 
-    VEHICLE_IMAGE_DIRECTORY.mkdir(parents=True, exist_ok=True)
-    for suffix, content in validated_uploads:
+    on_vercel = os.getenv("VERCEL") == "1"
+    if not on_vercel:
+        VEHICLE_IMAGE_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    for suffix, content_type, content in validated_uploads:
+        if on_vercel:
+            image_paths.append(
+                await upload_vehicle_image_to_blob(vehicle_id, suffix, content_type, content)
+            )
+            continue
+
         image_name = f"{vehicle_id}-{uuid4().hex}{suffix}"
         (VEHICLE_IMAGE_DIRECTORY / image_name).write_bytes(content)
         image_paths.append(f"/static/images/{image_name}")

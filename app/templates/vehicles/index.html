@@ -121,7 +121,14 @@ document.querySelector("#vehicle-form").addEventListener("submit", async (event)
       Array.from(imageInput.files).forEach((file) => formData.append("files", file));
       const replacePhotos = document.querySelector("#vehicle-image-mode").value === "replace";
       const response = await fetch(`/api/vehicles/${vehicle.id}/images?replace=${replacePhotos}`, { method:"POST", body:formData, credentials:"same-origin" });
-      if (!response.ok) throw new Error((await response.json()).detail || "Image upload failed");
+      if (!response.ok) {
+        let detail = `Image upload failed (${response.status}).`;
+        if ((response.headers.get("content-type") || "").includes("application/json")) {
+          const errorPayload = await response.json();
+          if (typeof errorPayload.detail === "string") detail = errorPayload.detail;
+        }
+        throw new Error(detail);
+      }
     }
     document.querySelector("#vehicle-dialog").close();
     window.location.reload();

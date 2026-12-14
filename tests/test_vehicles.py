@@ -1,8 +1,11 @@
+import asyncio
+from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
+from starlette.datastructures import Headers
 
 from app.api.dependencies import get_current_user
 from app.api.routes import vehicles as vehicle_routes
@@ -138,3 +141,42 @@ def test_vehicle_upload_persists_multiple_images(client, monkeypatch, tmp_path):
             db.delete(category)
         db.commit()
         db.close()
+
+
+def test_vehicle_upload_uses_blob_on_vercel(monkeypatch, tmp_path):
+    blob_url = "https://example.blob.vercel-storage.com/vehicles/front.jpg"
+
+    class FakeVehicleService:
+        def get(self, vehicle_id):
+            return SimpleNamespace(image_paths=[], image_path=None)
+
+        def update(self, vehicle_id, payload):
+            return payload
+
+    async def upload_to_blob(vehicle_id, suffix, content_type, content):
+        assert vehicle_id == 7
+        assert suffix == ".jpg"
+        assert content_type == "image/jpeg"
+        return blob_url
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setattr(vehicle_routes, "VEHICLE_IMAGE_DIRECTORY", tmp_path)
+    monkeypatch.setattr(vehicle_routes, "upload_vehicle_image_to_blob", upload_to_blob)
+
+    result = asyncio.run(
+        vehicle_routes.store_vehicle_images(
+            7,
+            [
+                UploadFile(
+                    filename="front.jpg",
+                    file=BytesIO(b"\xff\xd8\xfftest image data"),
+                    headers=Headers({"content-type": "image/jpeg"}),
+                )
+            ],
+            service=FakeVehicleService(),
+        )
+    )
+
+    assert result.image_path == blob_url
+    assert result.image_paths == [blob_url]
+    assert list(tmp_path.iterdir()) == []
