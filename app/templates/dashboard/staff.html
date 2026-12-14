@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Staff Operations | VRMS{% endblock %}
+{% block body_class %}role-staff{% endblock %}
+{% block body %}
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar"><div class="sidebar-brand"><span class="brand-mark">VRMS</span><strong>Staff Desk</strong></div><nav class="sidebar-nav"><a class="active" href="/staff/dashboard">Dashboard</a><a href="/vehicles">Vehicles</a><a href="/bookings">Bookings</a><a href="/customers">Customers</a><a href="/maintenance">Maintenance</a><a href="/payments">Payments</a></nav></aside>
+  <main class="main-area"><header class="topbar"><button id="mobile-menu" class="btn btn-secondary mobile-menu" type="button">Menu</button><strong id="account-name">Staff Operations</strong><button class="btn btn-secondary logout-button" type="button" data-logout>Log out</button></header>
+    <section class="page"><div class="page-header"><div><h1>Staff Operations</h1><p>Daily fleet, customer, booking, and maintenance desk</p></div></div>
+      <div class="metrics"><article class="metric accent"><span class="metric-label">Available Vehicles</span><div id="available-vehicles" class="metric-value">—</div></article><article class="metric"><span class="metric-label">Pending Bookings</span><div id="pending-bookings" class="metric-value">—</div></article><article class="metric"><span class="metric-label">Rented Vehicles</span><div id="rented-vehicles" class="metric-value">—</div></article><article class="metric"><span class="metric-label">Maintenance</span><div id="maintenance-vehicles" class="metric-value">—</div></article></div>
+      <section class="panel" style="margin-top:16px"><div class="panel-header"><h2>My Assigned Tasks</h2></div><div class="table-wrap"><table><thead><tr><th>Task</th><th>Priority</th><th>Due</th><th>Status</th><th>Action</th></tr></thead><tbody id="staff-tasks"><tr><td colspan="5" class="empty-state">Loading tasks...</td></tr></tbody></table></div></section>
+      <section class="panel" style="margin-top:16px"><div class="panel-header"><h2>Today's Operational Queue</h2></div><div class="table-wrap"><table><thead><tr><th>Booking</th><th>Customer</th><th>Vehicle</th><th>Status</th><th>Total</th></tr></thead><tbody id="recent-bookings"><tr><td colspan="5" class="empty-state">Loading queue...</td></tr></tbody></table></div></section>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async () => {
+  try {
+    const [profile, data, tasks] = await Promise.all([apiRequest("/auth/me"), apiRequest("/api/dashboard"), apiRequest("/api/tasks")]);
+    if (profile.role === "customer") window.location.href="/customer/dashboard";
+    if (profile.role === "admin") window.location.href="/admin/dashboard";
+    document.querySelector("#account-name").textContent=`${profile.full_name} / STAFF`;
+    document.querySelector("#available-vehicles").textContent=data.available_vehicles;
+    document.querySelector("#pending-bookings").textContent=data.pending_bookings;
+    document.querySelector("#rented-vehicles").textContent=data.rented_vehicles;
+    document.querySelector("#maintenance-vehicles").textContent=data.maintenance_vehicles;
+    document.querySelector("#staff-tasks").innerHTML=tasks.length?tasks.map(task=>`<tr><td><strong>${task.title}</strong><br><small>${task.description}</small></td><td>${task.priority}</td><td>${task.due_date}</td><td><span class="status status-warning">${task.task_status}</span></td><td>${task.task_status==="completed"?"—":task.task_status==="assigned"?`<button class="btn btn-secondary" type="button" data-start-task="${task.id}">Start</button>`:`<button class="btn btn-primary" type="button" data-complete-task="${task.id}">Complete</button>`}</td></tr>`).join(""):'<tr><td colspan="5" class="empty-state">No assigned tasks</td></tr>';
+    document.querySelectorAll("[data-start-task]").forEach(button=>button.addEventListener("click",async()=>{await apiRequest(`/api/tasks/${button.dataset.startTask}`,{method:"PATCH",body:JSON.stringify({task_status:"in_progress",progress_notes:"Task acknowledged and started."})});window.location.reload();}));
+    document.querySelectorAll("[data-complete-task]").forEach(button=>button.addEventListener("click",async()=>{await apiRequest(`/api/tasks/${button.dataset.completeTask}`,{method:"PATCH",body:JSON.stringify({task_status:"completed",progress_notes:"Task completed through the staff dashboard."})});window.location.reload();}));
+    document.querySelector("#recent-bookings").innerHTML=data.recent_bookings.length?data.recent_bookings.map(b=>`<tr><td>#${b.id}</td><td>${b.customer_id}</td><td>${b.vehicle_id}</td><td><span class="status status-warning">${b.status}</span></td><td>$${Number(b.total_amount).toFixed(2)}</td></tr>`).join(""):'<tr><td colspan="5" class="empty-state">No active queue</td></tr>';
+  } catch (error) { window.location.href="/login"; }
+})();
+</script>
+{% endblock %}

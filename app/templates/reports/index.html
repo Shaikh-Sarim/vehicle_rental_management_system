@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Reports | VRMS{% endblock %}
+{% block body %}
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-brand"><span class="brand-mark">VRMS</span><strong>Fleet Control</strong></div>
+    <nav class="sidebar-nav"><a href="/dashboard">Dashboard</a><a href="/vehicles">Vehicles</a><a href="/bookings">Bookings</a><a href="/customers">Customers</a><a href="/maintenance">Maintenance</a><a href="/payments">Payments</a><a class="active" data-role="admin" href="/reports">Reports</a></nav>
+  </aside>
+  <main class="main-area">
+    <header class="topbar"><button id="mobile-menu" class="btn btn-secondary mobile-menu" type="button">Menu</button><strong>Business Reports</strong><button class="btn btn-secondary logout-button" type="button" data-logout>Log out</button></header>
+    <section class="page">
+      <div class="page-header"><div><h1>Reports</h1><p>Operational distributions from stored records</p></div><button class="btn btn-secondary" type="button" onclick="window.print()">Print report</button></div>
+      <div class="metrics">
+        <article class="metric accent"><span class="metric-label">Revenue</span><div id="report-revenue" class="metric-value">—</div></article>
+        <article class="metric"><span class="metric-label">Customers</span><div id="report-customers" class="metric-value">—</div></article>
+        <article class="metric"><span class="metric-label">Employees</span><div id="report-employees" class="metric-value">—</div></article>
+        <article class="metric"><span class="metric-label">Maintenance cost</span><div id="report-maintenance" class="metric-value">—</div></article>
+      </div>
+      <section class="panel" style="margin-top:16px"><div class="panel-header"><h2>Booking Status Distribution</h2></div><div class="table-wrap"><table><thead><tr><th>Status</th><th>Count</th></tr></thead><tbody id="status-distribution"><tr><td colspan="2" class="empty-state">Loading report...</td></tr></tbody></table></div></section>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async () => {
+  try {
+    const [dashboard, distribution] = await Promise.all([apiRequest("/api/dashboard"), apiRequest("/api/reports/booking-status")]);
+    document.querySelector("#report-revenue").textContent = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(dashboard.revenue);
+    document.querySelector("#report-customers").textContent = dashboard.total_customers;
+    document.querySelector("#report-employees").textContent = dashboard.total_employees;
+    document.querySelector("#report-maintenance").textContent = new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(dashboard.maintenance_cost);
+    const entries = Object.entries(distribution);
+    document.querySelector("#status-distribution").innerHTML = entries.length ? entries.map(([status, count]) => `<tr><td>${status}</td><td>${count}</td></tr>`).join("") : '<tr><td colspan="2" class="empty-state">No bookings recorded</td></tr>';
+  } catch (error) { window.location.href = "/login"; }
+})();
+</script>
+{% endblock %}

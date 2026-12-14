@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Maintenance | VRMS{% endblock %}
+{% block body %}
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-brand"><span class="brand-mark">VRMS</span><strong>Fleet Control</strong></div>
+    <nav class="sidebar-nav"><a href="/dashboard">Dashboard</a><a href="/vehicles">Vehicles</a><a href="/bookings">Bookings</a><a href="/customers">Customers</a><a class="active" href="/maintenance">Maintenance</a><a href="/payments">Payments</a><a data-role="admin" href="/reports">Reports</a></nav>
+  </aside>
+  <main class="main-area">
+    <header class="topbar"><button id="mobile-menu" class="btn btn-secondary mobile-menu" type="button">Menu</button><strong>Fleet Maintenance</strong><button class="btn btn-secondary logout-button" type="button" data-logout>Log out</button></header>
+    <section class="page">
+      <div class="page-header"><div><h1>Maintenance</h1><p>Scheduled service and vehicle availability</p></div><button id="schedule-maintenance" class="btn btn-primary" type="button">Schedule maintenance</button></div>
+      <dialog id="maintenance-dialog" class="booking-dialog"><form id="maintenance-form"><div class="dialog-header"><div><span class="brand-mark">Fleet service</span><h2>Schedule maintenance</h2></div><button id="close-maintenance" class="btn btn-secondary" type="button">Close</button></div><div class="field"><label for="maintenance-vehicle">Vehicle</label><select id="maintenance-vehicle" required></select></div><div class="field"><label for="maintenance-description">Description</label><textarea id="maintenance-description" minlength="5" maxlength="2000" rows="4" required></textarea></div><div class="field"><label for="maintenance-start">Start date</label><input id="maintenance-start" type="date" required></div><div class="field"><label for="maintenance-completion">Expected completion</label><input id="maintenance-completion" type="date" required></div><div class="field"><label for="maintenance-cost">Cost</label><input id="maintenance-cost" type="number" min="0" step="0.01" value="0"></div><div id="maintenance-alert" class="alert alert-error"></div><button class="btn btn-primary btn-full" type="submit">Schedule</button></form></dialog>
+      <section class="panel"><div class="panel-header"><h2>Maintenance Records</h2></div><div class="table-wrap"><table><thead><tr><th>Vehicle</th><th>Description</th><th>Start</th><th>Expected completion</th><th>Cost</th><th>Status</th></tr></thead><tbody id="maintenance-list"><tr><td colspan="6" class="empty-state">Loading maintenance records...</td></tr></tbody></table></div></section>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async () => {
+  try {
+    const [records, vehicles] = await Promise.all([apiRequest("/api/maintenance"), apiRequest("/api/vehicles")]);
+    document.querySelector("#maintenance-list").innerHTML = records.length ? records.map((record) => `<tr><td>${record.vehicle_id}</td><td>${record.description}</td><td>${record.maintenance_date}</td><td>${record.expected_completion_date}</td><td>$${Number(record.cost).toFixed(2)}</td><td><span class="status status-warning">${record.maintenance_status}</span>${record.maintenance_status !== "completed" ? ` <button class="btn btn-secondary" type="button" data-complete-maintenance="${record.id}">Complete</button>` : ""}</td></tr>`).join("") : '<tr><td colspan="6" class="empty-state">No maintenance records</td></tr>';
+    document.querySelector("#maintenance-vehicle").innerHTML = vehicles.map((vehicle) =>
+      `<option value="${vehicle.id}">${vehicle.registration_number} - ${vehicle.brand} ${vehicle.model}</option>`
+    ).join("");
+    document.querySelector("#schedule-maintenance").addEventListener("click",()=>document.querySelector("#maintenance-dialog").showModal());
+    document.querySelector("#close-maintenance").addEventListener("click",()=>document.querySelector("#maintenance-dialog").close());
+    document.querySelector("#maintenance-form").addEventListener("submit",async(event)=>{
+      event.preventDefault();
+      try {
+        await apiRequest("/api/maintenance",{method:"POST",body:JSON.stringify({
+          vehicle_id:Number(document.querySelector("#maintenance-vehicle").value),
+          description:document.querySelector("#maintenance-description").value,
+          maintenance_date:document.querySelector("#maintenance-start").value,
+          expected_completion_date:document.querySelector("#maintenance-completion").value,
+          cost:Number(document.querySelector("#maintenance-cost").value)
+        })});
+        window.location.reload();
+      } catch(error){const alertBox=document.querySelector("#maintenance-alert");alertBox.textContent=error.message;alertBox.style.display="block";}
+    });
+    document.querySelectorAll("[data-complete-maintenance]").forEach(button=>button.addEventListener("click",async()=>{
+      await apiRequest(`/api/maintenance/${button.dataset.completeMaintenance}`,{method:"PATCH",body:JSON.stringify({maintenance_status:"completed",actual_completion_date:new Date().toISOString().slice(0,10)})});
+      window.location.reload();
+    }));
+  } catch (error) { window.location.href = "/login"; }
+})();
+</script>
+{% endblock %}

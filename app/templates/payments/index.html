@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Payments | VRMS{% endblock %}
+{% block body %}
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-brand"><span class="brand-mark">VRMS</span><strong>Fleet Control</strong></div>
+    <nav class="sidebar-nav"><a href="/dashboard">Dashboard</a><a href="/vehicles">Vehicles</a><a href="/bookings">Bookings</a><a href="/customers">Customers</a><a href="/maintenance">Maintenance</a><a class="active" href="/payments">Payments</a><a data-role="admin" href="/reports">Reports</a></nav>
+  </aside>
+  <main class="main-area">
+    <header class="topbar"><button id="mobile-menu" class="btn btn-secondary mobile-menu" type="button">Menu</button><strong>Payment Operations</strong><button class="btn btn-secondary logout-button" type="button" data-logout>Log out</button></header>
+    <section class="page">
+      <div class="page-header"><div><h1>Payments</h1><p>Simulated transaction and refund history</p></div><span class="status status-warning">Simulated only</span></div>
+      <section class="panel"><div class="panel-header"><h2>Payment History</h2></div><div class="table-wrap"><table><thead><tr><th>Reference</th><th>Booking</th><th>Method</th><th>Amount</th><th>Status</th></tr></thead><tbody id="payment-list"><tr><td colspan="5" class="empty-state">Loading payments...</td></tr></tbody></table></div></section>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async () => {
+  try {
+    const profile = await apiRequest("/auth/me");
+    const payments = await apiRequest(profile.role === "customer" ? "/api/payments/me" : "/api/payments");
+    document.querySelector("#payment-list").innerHTML = payments.length ? payments.map((payment) => `<tr><td>${payment.transaction_reference}</td><td>#${payment.booking_id}</td><td>${payment.payment_method}</td><td>$${Number(payment.amount).toFixed(2)}</td><td><span class="status ${payment.payment_status === 'successful' ? 'status-success' : 'status-warning'}">${payment.payment_status}</span></td></tr>`).join("") : '<tr><td colspan="5" class="empty-state">No payment records</td></tr>';
+  } catch (error) { window.location.href = "/login"; }
+})();
+</script>
+{% endblock %}

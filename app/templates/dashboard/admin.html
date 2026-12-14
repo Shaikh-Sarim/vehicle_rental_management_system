@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Administrator | VRMS{% endblock %}
+{% block body_class %}role-admin{% endblock %}
+{% block body %}
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-brand"><span class="brand-mark">VRMS</span><strong>Administrator</strong></div>
+    <nav class="sidebar-nav"><a class="active" href="/admin/dashboard">Dashboard</a><a href="/vehicles">Vehicles</a><a href="/bookings">Bookings</a><a href="/customers">Customers / Staff</a><a href="/maintenance">Maintenance</a><a href="/payments">Payments</a><a data-role="admin" href="/reports">Reports</a></nav>
+  </aside>
+  <main class="main-area"><header class="topbar"><button id="mobile-menu" class="btn btn-secondary mobile-menu" type="button">Menu</button><strong id="account-name">Administrator</strong><button class="btn btn-secondary logout-button" type="button" data-logout>Log out</button></header>
+    <section class="page"><div class="page-header"><div><h1>Administrator Dashboard</h1><p>Complete fleet, customer, payment, and revenue operations</p></div></div><div id="admin-page-error" class="alert alert-error" role="alert" hidden></div>
+      <div class="metrics"><article class="metric accent"><span class="metric-label">Total Vehicles</span><div id="total-vehicles" class="metric-value">—</div></article><article class="metric"><span class="metric-label">Available</span><div id="available-vehicles" class="metric-value">—</div></article><article class="metric"><span class="metric-label">Rented</span><div id="rented-vehicles" class="metric-value">—</div></article><article class="metric"><span class="metric-label">Revenue</span><div id="revenue" class="metric-value">—</div></article></div>
+      <section class="panel" style="margin-top:16px"><div class="panel-header"><h2>Staff Task Monitor</h2><button id="assign-task-button" class="btn btn-primary" type="button">Assign task</button></div><div class="table-wrap"><table><thead><tr><th>Task</th><th>Assigned to</th><th>Priority</th><th>Due</th><th>Status</th></tr></thead><tbody id="admin-tasks"><tr><td colspan="5" class="empty-state">Loading tasks...</td></tr></tbody></table></div></section>
+      <dialog id="task-dialog" class="booking-dialog"><form id="task-form"><div class="dialog-header"><div><span class="brand-mark">Staff assignment</span><h2>Assign work</h2></div><button id="close-task" class="btn btn-secondary" type="button">Close</button></div><div class="field"><label for="task-staff">Staff member</label><select id="task-staff" required></select></div><div class="field"><label for="task-title">Title</label><input id="task-title" minlength="3" maxlength="150" required></div><div class="field"><label for="task-description">Description</label><textarea id="task-description" minlength="3" maxlength="2000" rows="4" required></textarea></div><div class="field"><label for="task-priority">Priority</label><select id="task-priority"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></div><div class="field"><label for="task-due">Due date</label><input id="task-due" type="date" required></div><div id="task-alert" class="alert alert-error"></div><button class="btn btn-primary btn-full" type="submit">Assign task</button></form></dialog>
+      <div class="content-grid"><section class="panel"><div class="panel-header"><h2>Recent Booking Activity</h2></div><div class="table-wrap"><table><thead><tr><th>ID</th><th>Customer</th><th>Vehicle</th><th>Status</th><th>Total</th></tr></thead><tbody id="recent-bookings"><tr><td colspan="5" class="empty-state">Loading activity...</td></tr></tbody></table></div></section><aside class="panel"><div class="panel-header"><h2>System Overview</h2></div><div style="padding:18px"><p>Customers: <strong id="total-customers">—</strong></p><p>Employees: <strong id="total-employees">—</strong></p><p>Pending bookings: <strong id="pending-bookings">—</strong></p><p>Maintenance vehicles: <strong id="maintenance-vehicles">—</strong></p></div></aside></div>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async () => {
+  try {
+    const [profile, data, tasks, employees] = await Promise.all([apiRequest("/auth/me"), apiRequest("/api/dashboard"), apiRequest("/api/tasks"), apiRequest("/api/employees")]);
+    if (profile.role !== "admin") window.location.href = "/staff/dashboard";
+    document.querySelector("#account-name").textContent = `${profile.full_name} / ADMIN`;
+    for (const [id, value] of Object.entries({"total-vehicles":data.total_vehicles,"available-vehicles":data.available_vehicles,"rented-vehicles":data.rented_vehicles,"total-customers":data.total_customers,"total-employees":data.total_employees,"pending-bookings":data.pending_bookings,"maintenance-vehicles":data.maintenance_vehicles})) document.querySelector(`#${id}`).textContent=value;
+    document.querySelector("#revenue").textContent=new Intl.NumberFormat(undefined,{style:"currency",currency:"USD"}).format(data.revenue);
+    document.querySelector("#recent-bookings").innerHTML=data.recent_bookings.length?data.recent_bookings.map(b=>`<tr><td>#${b.id}</td><td>${b.customer_id}</td><td>${b.vehicle_id}</td><td><span class="status status-warning">${b.status}</span></td><td>$${Number(b.total_amount).toFixed(2)}</td></tr>`).join(""):'<tr><td colspan="5" class="empty-state">No bookings recorded</td></tr>';
+    document.querySelector("#admin-tasks").innerHTML=tasks.length?tasks.map(task=>`<tr><td><strong>${task.title}</strong></td><td>${task.assigned_to_id}</td><td>${task.priority}</td><td>${task.due_date}</td><td><span class="status status-warning">${task.task_status}</span></td></tr>`).join(""):'<tr><td colspan="5" class="empty-state">No staff tasks</td></tr>';
+    document.querySelector("#task-staff").innerHTML=employees.length?employees.map(employee=>`<option value="${employee.id}">${escapeHtml(employee.user.full_name)} - ${escapeHtml(employee.employee_code)}</option>`).join(""):'<option value="">No registered staff</option>';
+    document.querySelector("#assign-task-button").addEventListener("click",()=>document.querySelector("#task-dialog").showModal());
+    document.querySelector("#close-task").addEventListener("click",()=>document.querySelector("#task-dialog").close());
+    document.querySelector("#task-form").addEventListener("submit",async(event)=>{
+      event.preventDefault();
+      try {
+        await apiRequest("/api/tasks",{method:"POST",body:JSON.stringify({
+          assigned_to_id:Number(document.querySelector("#task-staff").value),
+          title:document.querySelector("#task-title").value,
+          description:document.querySelector("#task-description").value,
+          priority:document.querySelector("#task-priority").value,
+          due_date:document.querySelector("#task-due").value
+        })});
+        document.querySelector("#task-dialog").close();
+        window.location.reload();
+      } catch(error){const alertBox=document.querySelector("#task-alert");alertBox.textContent=error.message;alertBox.style.display="block";}
+    });
+  } catch (error) {
+    if (error.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    const errorBox = document.querySelector("#admin-page-error");
+    errorBox.textContent = error.message || "Unable to load the administrator dashboard.";
+    errorBox.hidden = false;
+    console.error("Unable to load the administrator dashboard:", error);
+  }
+})();
+</script>
+{% endblock %}

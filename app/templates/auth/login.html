@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Sign in | VRMS{% endblock %}
+{% block body_class %}auth-body{% endblock %}
+{% block body %}
+<section class="auth-panel" aria-labelledby="login-title">
+  <span class="brand-mark">VRMS / Fleet Operations</span>
+  <h1 id="login-title">Welcome back</h1>
+  <div id="login-alert" class="alert alert-error" role="alert"></div>
+  <form id="login-form">
+    <div class="field">
+      <label for="email">Email address</label>
+      <input id="email" name="email" type="email" autocomplete="username" required>
+    </div>
+    <div class="field">
+      <label for="password">Password</label>
+      <div class="password-field">
+        <input id="password" name="password" type="password" autocomplete="current-password" minlength="8" required>
+        <button id="toggle-password" class="password-toggle" type="button" aria-label="Show password" aria-pressed="false">Show</button>
+      </div>
+    </div>
+    <button class="btn btn-primary btn-full" type="submit">Sign in</button>
+  </form>
+  <p class="auth-footer">New customer? <a href="/signup">Create an account</a></p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+const togglePassword = document.querySelector("#toggle-password");
+const passwordInput = document.querySelector("#password");
+togglePassword.addEventListener("click", () => {
+  const showing = passwordInput.type === "text";
+  passwordInput.type = showing ? "password" : "text";
+  togglePassword.textContent = showing ? "Show" : "Hide";
+  togglePassword.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+  togglePassword.setAttribute("aria-pressed", showing ? "false" : "true");
+});
+
+if (new URLSearchParams(window.location.search).get("registered") === "1") {
+  const alertBox = document.querySelector("#login-alert");
+  alertBox.className = "alert status-success";
+  alertBox.textContent = "Account created. Sign in to continue.";
+  alertBox.style.display = "block";
+}
+
+const loginForm = document.querySelector("#login-form");
+loginForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const alertBox = document.querySelector("#login-alert");
+  alertBox.style.display = "none";
+  const form = new FormData(loginForm);
+
+  try {
+    await apiRequest("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),
+    });
+    const profile = await apiRequest("/auth/me");
+    if (profile.role === "admin") window.location.href = "/admin/dashboard";
+    else if (profile.role === "staff") window.location.href = "/staff/dashboard";
+    else window.location.href = "/customer/dashboard";
+  } catch (error) {
+    alertBox.textContent = error.message;
+    alertBox.style.display = "block";
+  }
+});
+</script>
+{% endblock %}

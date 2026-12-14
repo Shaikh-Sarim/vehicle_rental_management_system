@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Customers | VRMS{% endblock %}
+{% block body %}
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-brand"><span class="brand-mark">VRMS</span><strong>Fleet Control</strong></div>
+    <nav class="sidebar-nav"><a href="/dashboard">Dashboard</a><a href="/vehicles">Vehicles</a><a href="/bookings">Bookings</a><a class="active" href="/customers">Customers / Staff</a><a href="/maintenance">Maintenance</a><a href="/payments">Payments</a><a data-role="admin" href="/reports">Reports</a></nav>
+  </aside>
+  <main class="main-area">
+    <header class="topbar"><button id="mobile-menu" class="btn btn-secondary mobile-menu" type="button">Menu</button><strong>Customer Relations</strong><button class="btn btn-secondary logout-button" type="button" data-logout>Log out</button></header>
+    <section class="page">
+      <div class="page-header"><div><h1>Customers / Staff</h1><p>Registered customer and staff accounts</p></div></div>
+      <section class="panel"><div class="panel-header"><h2>Registered Customers</h2></div><div class="table-wrap"><table><thead><tr><th>ID</th><th>Phone</th><th>License</th><th>License expiry</th></tr></thead><tbody id="customer-list"><tr><td colspan="4" class="empty-state">Loading customers...</td></tr></tbody></table></div></section>
+      <section id="staff-section" class="panel" style="margin-top:16px" hidden><div class="panel-header"><h2>Registered Staff</h2><button id="add-staff-button" class="btn btn-primary" type="button">Add staff</button></div><div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Employee code</th><th>Department</th><th>Phone</th><th>Status</th></tr></thead><tbody id="staff-list"><tr><td colspan="6" class="empty-state">Loading staff...</td></tr></tbody></table></div></section>
+      <dialog id="staff-dialog" class="booking-dialog"><form id="staff-form"><div class="dialog-header"><div><span class="brand-mark">Staff account</span><h2>Register staff member</h2></div><button id="close-staff" class="btn btn-secondary" type="button">Close</button></div><div class="field"><label for="staff-name">Full name</label><input id="staff-name" minlength="2" maxlength="150" required></div><div class="field"><label for="staff-email">Email</label><input id="staff-email" type="email" maxlength="254" required></div><div class="field"><label for="staff-password">Temporary password</label><input id="staff-password" type="password" minlength="8" maxlength="128" required></div><div class="field"><label for="staff-code">Employee code</label><input id="staff-code" minlength="2" maxlength="30" required></div><div class="field"><label for="staff-department">Department</label><input id="staff-department" minlength="2" maxlength="100" required></div><div class="field"><label for="staff-phone">Phone</label><input id="staff-phone" minlength="7" maxlength="30" required></div><div id="staff-alert" class="alert alert-error"></div><button class="btn btn-primary btn-full" type="submit">Create staff account</button></form></dialog>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async () => {
+  const staffSection = document.querySelector("#staff-section");
+  const staffList = document.querySelector("#staff-list");
+  const renderEmployees = (employees) => {
+    staffList.innerHTML = employees.length
+      ? employees.map((employee) => `<tr><td>${escapeHtml(employee.user.full_name)}</td><td>${escapeHtml(employee.user.email)}</td><td>${escapeHtml(employee.employee_code)}</td><td>${escapeHtml(employee.department)}</td><td>${escapeHtml(employee.phone)}</td><td>${escapeHtml(employee.employment_status)}</td></tr>`).join("")
+      : '<tr><td colspan="6" class="empty-state">No staff registered</td></tr>';
+  };
+  const refreshEmployees = async () => {
+    try {
+      renderEmployees(await apiRequest("/api/employees"));
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) {
+        window.location.href = "/login";
+        return;
+      }
+      staffList.innerHTML = `<tr><td colspan="6" class="empty-state">${escapeHtml(error.message)}</td></tr>`;
+    }
+  };
+
+  try {
+    const [profile, customers] = await Promise.all([apiRequest("/auth/me"), apiRequest("/api/customers")]);
+    document.querySelector("#customer-list").innerHTML = customers.length ? customers.map((customer) => `<tr><td>${customer.id}</td><td>${escapeHtml(customer.phone)}</td><td>${escapeHtml(customer.driving_license_number)}</td><td>${escapeHtml(customer.license_expiry)}</td></tr>`).join("") : '<tr><td colspan="4" class="empty-state">No customers registered</td></tr>';
+    if (profile.role !== "admin") {
+      return;
+    }
+
+    staffSection.hidden = false;
+    await refreshEmployees();
+
+    const dialog = document.querySelector("#staff-dialog");
+    document.querySelector("#add-staff-button").addEventListener("click", () => dialog.showModal());
+    document.querySelector("#close-staff").addEventListener("click", () => dialog.close());
+    document.querySelector("#staff-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const alertBox = document.querySelector("#staff-alert");
+      alertBox.style.display = "none";
+      try {
+        await apiRequest("/api/employees", {method: "POST", body: JSON.stringify({
+          full_name: document.querySelector("#staff-name").value,
+          email: document.querySelector("#staff-email").value,
+          password: document.querySelector("#staff-password").value,
+          employee_code: document.querySelector("#staff-code").value,
+          department: document.querySelector("#staff-department").value,
+          phone: document.querySelector("#staff-phone").value
+        })});
+        dialog.close();
+        document.querySelector("#staff-form").reset();
+        await refreshEmployees();
+      } catch (error) {
+        alertBox.textContent = error.message;
+        alertBox.style.display = "block";
+      }
+    });
+  } catch (error) {
+    if (error.status === 401 || error.status === 403) {
+      window.location.href = "/login";
+      return;
+    }
+    const list = document.querySelector("#customer-list");
+    list.innerHTML = `<tr><td colspan="4" class="empty-state">${escapeHtml(error.message)}</td></tr>`;
+  }
+})();
+</script>
+{% endblock %}

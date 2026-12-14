@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}Vehicles | VRMS{% endblock %}
+{% block body %}
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-brand"><span class="brand-mark">VRMS</span><strong>Fleet Control</strong></div>
+    <nav class="sidebar-nav"><a href="/dashboard">Dashboard</a><a class="active" href="/vehicles">Vehicles</a><a href="/bookings">Bookings</a><a href="/customers">Customers</a><a href="/maintenance">Maintenance</a><a href="/payments">Payments</a><a data-role="admin" href="/reports">Reports</a></nav>
+  </aside>
+  <main class="main-area">
+    <header class="topbar"><button id="mobile-menu" class="btn btn-secondary mobile-menu" type="button">Menu</button><strong>Fleet Operations</strong><button class="btn btn-secondary logout-button" type="button" data-logout>Log out</button></header>
+    <section class="page">
+      <div id="vehicle-page-error" class="alert alert-error" role="alert"></div>
+      <div class="page-header"><div><h1 id="vehicles-title">Vehicles</h1><p id="vehicles-subtitle">Search and monitor the rental fleet</p></div><button id="add-vehicle-button" class="btn btn-primary" type="button" hidden>Add vehicle</button></div>
+      <div id="customer-vehicles" class="vehicle-grid"></div>
+      <section id="fleet-table" class="panel"><div class="table-wrap"><table><thead><tr><th>Registration</th><th>Vehicle</th><th>Category</th><th>Rate</th><th>Status</th></tr></thead><tbody id="vehicle-list"><tr><td colspan="5" class="empty-state">Loading vehicles...</td></tr></tbody></table></div></section>
+      <dialog id="vehicle-detail-dialog" class="booking-dialog"><div id="vehicle-detail-content"></div></dialog>
+      <dialog id="vehicle-dialog" class="booking-dialog"><form id="vehicle-form"><div class="dialog-header"><div><span class="brand-mark">Fleet record</span><h2 id="vehicle-dialog-title">Add vehicle</h2></div><button class="btn btn-secondary" type="button" id="close-vehicle">Close</button></div><input id="vehicle-id" type="hidden"><div class="field"><label for="vehicle-category">Category</label><select id="vehicle-category" required></select></div><div class="field"><label for="vehicle-registration">Registration number</label><input id="vehicle-registration" required></div><div class="field"><label for="vehicle-brand">Brand</label><input id="vehicle-brand" required></div><div class="field"><label for="vehicle-model">Model</label><input id="vehicle-model" required></div><div class="field"><label for="vehicle-year">Manufacturing year</label><input id="vehicle-year" type="number" min="1900" max="2100" required></div><div class="field"><label for="vehicle-color">Color</label><input id="vehicle-color" required></div><div class="field"><label for="vehicle-transmission">Transmission</label><select id="vehicle-transmission"><option>Automatic</option><option>Manual</option></select></div><div class="field"><label for="vehicle-fuel">Fuel type</label><select id="vehicle-fuel"><option>Petrol</option><option>Diesel</option><option>Hybrid</option><option>Electric</option></select></div><div class="field"><label for="vehicle-seats">Seating capacity</label><input id="vehicle-seats" type="number" min="1" max="50" required></div><div class="field"><label for="vehicle-rate">Daily rate</label><input id="vehicle-rate" type="number" min="1" step="0.01" required></div><div class="field"><label for="vehicle-description">Description</label><textarea id="vehicle-description" maxlength="2000" rows="3"></textarea></div><div class="field"><label for="vehicle-image-mode">Photo update</label><select id="vehicle-image-mode"><option value="add">Add photos to existing gallery</option><option value="replace">Replace existing gallery</option></select></div><div class="field"><label for="vehicle-image">Vehicle photos (JPEG, PNG, WebP; up to 8 per upload)</label><input id="vehicle-image" type="file" accept="image/jpeg,image/png,image/webp" multiple><small id="vehicle-photo-help">Add exterior and interior angles. New photos append to existing images.</small></div><div id="vehicle-alert" class="alert alert-error"></div><button class="btn btn-primary btn-full" type="submit">Save vehicle</button></form></dialog>
+      <dialog id="booking-dialog" class="booking-dialog"><form id="booking-form" method="dialog"><div class="dialog-header"><div><span class="brand-mark">New reservation</span><h2 id="booking-vehicle-name">Vehicle</h2></div><button class="btn btn-secondary" type="button" id="close-booking">Close</button></div><input id="booking-vehicle-id" type="hidden"><div class="field"><label for="booking-plan">Rental plan</label><select id="booking-plan" name="rental_plan_id" required></select></div><div class="field"><label for="start-date">Pickup date</label><input id="start-date" name="start_date" type="date" required></div><div class="field"><label for="return-date">Expected return date</label><input id="return-date" name="expected_return_date" type="date" required></div><div class="field"><label for="payment-method">Payment method</label><select id="payment-method" name="payment_method"><option value="card">Simulated card</option><option value="wallet">Simulated wallet</option><option value="bank_transfer">Simulated bank transfer</option></select></div><div id="booking-alert" class="alert alert-error"></div><button class="btn btn-primary btn-full" type="submit">Create booking and pay</button></form></dialog>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async () => {
+  try {
+    const [profile, vehicles, plans, categories] = await Promise.all([
+      apiRequest("/auth/me"),
+      apiRequest("/api/vehicles"),
+      apiRequest("/api/rental-plans"),
+      apiRequest("/api/categories"),
+    ]);
+    document.querySelector("#vehicle-category").innerHTML = categories.map((category) =>
+      `<option value="${category.id}">${category.name}</option>`
+    ).join("");
+    document.querySelector("#booking-plan").innerHTML = plans.map((plan) => `<option value="${plan.id}">${plan.name}</option>`).join("");
+    const body = document.querySelector("#vehicle-list");
+    if (profile.role === "customer") {
+      document.querySelector("#vehicles-title").textContent = "Choose a vehicle";
+      document.querySelector("#vehicles-subtitle").textContent = "Select a vehicle, rental dates, and simulated payment";
+      document.querySelector("#fleet-table").hidden = true;
+      const cards = document.querySelector("#customer-vehicles");
+      cards.innerHTML = vehicles.length ? vehicles.map((vehicle) => {
+        const photos = vehicle.image_paths?.length ? vehicle.image_paths : [vehicle.image_path || "/static/images/toyota-camry.svg"];
+        return `<article class="vehicle-card"><a class="vehicle-image-link" href="/vehicles/${vehicle.id}" aria-label="View ${escapeHtml(`${vehicle.brand} ${vehicle.model}`)} details"><img src="${escapeHtml(photos[0])}" alt="${escapeHtml(`${vehicle.brand} ${vehicle.model}`)}"></a><div class="vehicle-card-body"><div><span class="brand-mark">${escapeHtml(categories.find((category) => category.id === vehicle.category_id)?.name || "Vehicle")}</span><h2><a class="vehicle-title-link" href="/vehicles/${vehicle.id}">${escapeHtml(`${vehicle.brand} ${vehicle.model}`)}</a></h2></div><p>${escapeHtml(vehicle.description || "Professionally maintained rental vehicle.")}</p><p><strong>$${Number(vehicle.daily_rate).toFixed(2)}</strong> / day</p><span class="status ${vehicle.vehicle_status === 'available' ? 'status-success' : 'status-warning'}">${escapeHtml(vehicle.vehicle_status)}</span><button class="btn btn-primary vehicle-book-button" type="button" data-vehicle-id="${vehicle.id}" data-vehicle-name="${escapeHtml(`${vehicle.brand} ${vehicle.model}`)}" ${vehicle.vehicle_status !== 'available' ? 'disabled' : ''}>Book this vehicle</button></div></article>`;
+      }).join("") : '<div class="empty-state">No vehicles available</div>';
+      cards.querySelectorAll(".vehicle-book-button").forEach((button) => button.addEventListener("click", () => openBooking(button.dataset.vehicleId, button.dataset.vehicleName, profile.customer_id)));
+    } else {
+      if (profile.role === "admin") document.querySelector("#add-vehicle-button").hidden = false;
+      body.innerHTML = vehicles.length ? vehicles.map((vehicle) => `<tr><td>${vehicle.registration_number}</td><td>${vehicle.brand} ${vehicle.model}<br><small>${vehicle.description || ""}</small></td><td>${categories.find((category) => category.id === vehicle.category_id)?.name || vehicle.category_id}</td><td>$${Number(vehicle.daily_rate).toFixed(2)}</td><td><span class="status status-success">${vehicle.vehicle_status}</span></td><td>${profile.role === "admin" || profile.role === "staff" ? `<button class="btn btn-secondary" type="button" data-edit-vehicle="${vehicle.id}">Edit</button>` : ""}</td></tr>`).join("") : '<tr><td colspan="6" class="empty-state">No vehicles registered</td></tr>';
+      document.querySelector("thead tr").insertAdjacentHTML("beforeend", "<th>Action</th>");
+      document.querySelectorAll("[data-edit-vehicle]").forEach((button) => button.addEventListener("click", () => openVehicleEditor(Number(button.dataset.editVehicle), vehicles)));
+    }
+  } catch (error) {
+    if (error.status === 401) {
+      window.location.href = "/login";
+      return;
+    }
+    const errorBox = document.querySelector("#vehicle-page-error");
+    errorBox.textContent = error.message || "Vehicles could not be loaded.";
+    errorBox.style.display = "block";
+  }
+})();
+
+function openBooking(vehicleId, vehicleName, customerId) {
+  document.querySelector("#booking-vehicle-id").value = vehicleId;
+  document.querySelector("#booking-vehicle-name").textContent = vehicleName;
+  window.activeCustomerId = customerId;
+  document.querySelector("#booking-dialog").showModal();
+}
+
+function openVehicleEditor(vehicleId = null, vehicles = []) {
+  const vehicle = vehicles.find((item) => item.id === vehicleId);
+  document.querySelector("#vehicle-dialog-title").textContent = vehicle ? "Edit vehicle" : "Add vehicle";
+  document.querySelector("#vehicle-id").value = vehicle?.id || "";
+  document.querySelector("#vehicle-category").value = vehicle?.category_id || document.querySelector("#vehicle-category").value;
+  document.querySelector("#vehicle-registration").value = vehicle?.registration_number || "";
+  document.querySelector("#vehicle-brand").value = vehicle?.brand || "";
+  document.querySelector("#vehicle-model").value = vehicle?.model || "";
+  document.querySelector("#vehicle-year").value = vehicle?.manufacturing_year || new Date().getFullYear();
+  document.querySelector("#vehicle-color").value = vehicle?.color || "";
+  document.querySelector("#vehicle-transmission").value = vehicle?.transmission || "Automatic";
+  document.querySelector("#vehicle-fuel").value = vehicle?.fuel_type || "Petrol";
+  document.querySelector("#vehicle-seats").value = vehicle?.seating_capacity || 5;
+  document.querySelector("#vehicle-rate").value = vehicle?.daily_rate || "";
+  document.querySelector("#vehicle-description").value = vehicle?.description || "";
+  document.querySelector("#vehicle-image").value = "";
+  document.querySelector("#vehicle-image-mode").value = "add";
+  document.querySelector("#vehicle-photo-help").textContent = vehicle
+    ? `Currently ${vehicle.image_paths?.length || (vehicle.image_path ? 1 : 0)} photo(s). New uploads are added to the existing gallery.`
+    : "Add exterior and interior angles. New photos append to existing images.";
+  document.querySelector("#vehicle-dialog").showModal();
+}
+
+document.querySelector("#add-vehicle-button").addEventListener("click", () => openVehicleEditor());
+document.querySelector("#close-vehicle").addEventListener("click", () => document.querySelector("#vehicle-dialog").close());
+
+document.querySelector("#vehicle-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const vehicleId = document.querySelector("#vehicle-id").value;
+  const basePayload = {
+    category_id: Number(document.querySelector("#vehicle-category").value),
+    registration_number: document.querySelector("#vehicle-registration").value,
+    brand: document.querySelector("#vehicle-brand").value,
+    model: document.querySelector("#vehicle-model").value,
+    manufacturing_year: Number(document.querySelector("#vehicle-year").value),
+    color: document.querySelector("#vehicle-color").value,
+    transmission: document.querySelector("#vehicle-transmission").value,
+    fuel_type: document.querySelector("#vehicle-fuel").value,
+    seating_capacity: Number(document.querySelector("#vehicle-seats").value),
+    daily_rate: Number(document.querySelector("#vehicle-rate").value),
+    description: document.querySelector("#vehicle-description").value,
+  };
+  try {
+    const vehicle = vehicleId
+      ? await apiRequest(`/api/vehicles/${vehicleId}`, { method:"PATCH", body:JSON.stringify(basePayload) })
+      : await apiRequest("/api/vehicles", { method:"POST", body:JSON.stringify({...basePayload, vehicle_status:"available"}) });
+    const imageInput = document.querySelector("#vehicle-image");
+    if (imageInput.files.length) {
+      const formData = new FormData();
+      Array.from(imageInput.files).forEach((file) => formData.append("files", file));
+      const replacePhotos = document.querySelector("#vehicle-image-mode").value === "replace";
+      const response = await fetch(`/api/vehicles/${vehicle.id}/images?replace=${replacePhotos}`, { method:"POST", body:formData, credentials:"same-origin" });
+      if (!response.ok) throw new Error((await response.json()).detail || "Image upload failed");
+    }
+    document.querySelector("#vehicle-dialog").close();
+    window.location.reload();
+  } catch (error) {
+    const alertBox = document.querySelector("#vehicle-alert");
+    alertBox.textContent = error.message;
+    alertBox.style.display = "block";
+  }
+});
+
+document.querySelector("#close-booking").addEventListener("click", () => document.querySelector("#booking-dialog").close());
+
+document.querySelector("#booking-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const alertBox = document.querySelector("#booking-alert");
+  alertBox.style.display = "none";
+
+  try {
+    const booking = await apiRequest("/api/bookings", {
+      method: "POST",
+      body: JSON.stringify({
+        customer_id: window.activeCustomerId,
+        vehicle_id: Number(document.querySelector("#booking-vehicle-id").value),
+        rental_plan_id: Number(document.querySelector("#booking-plan").value),
+        start_date: document.querySelector("#start-date").value,
+        expected_return_date: document.querySelector("#return-date").value,
+        payment_method: document.querySelector("#payment-method").value,
+      }),
+    });
+
+    await apiRequest(`/api/payments/booking/${booking.id}/process`, {
+      method: "POST",
+      body: JSON.stringify({ payment_method: document.querySelector("#payment-method").value }),
+    });
+
+    document.querySelector("#booking-dialog").close();
+    window.location.href = "/bookings";
+  } catch (error) {
+    alertBox.textContent = error.message;
+    alertBox.style.display = "block";
+  }
+});
+</script>
+{% endblock %}

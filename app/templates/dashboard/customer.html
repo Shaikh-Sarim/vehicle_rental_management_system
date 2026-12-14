@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}My Rentals | VRMS{% endblock %}
+{% block body_class %}role-customer{% endblock %}
+{% block body %}
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar"><div class="sidebar-brand"><span class="brand-mark">VRMS</span><strong>My Rentals</strong></div><nav class="sidebar-nav"><a class="active" href="/customer/dashboard">Dashboard</a><a href="/vehicles">Browse Vehicles</a><a href="/bookings">My Bookings</a></nav></aside>
+  <main class="main-area"><header class="topbar"><button id="mobile-menu" class="btn btn-secondary mobile-menu" type="button">Menu</button><strong id="account-name">Customer Account</strong><button class="btn btn-secondary logout-button" type="button" data-logout>Log out</button></header>
+    <section class="page"><div id="customer-dashboard-error" class="alert alert-error" role="alert"></div><div class="page-header"><div><h1>My Rental Dashboard</h1><p>Personal vehicle bookings and rental activity</p></div><a class="btn btn-primary" href="/vehicles" style="text-decoration:none">Browse vehicles</a></div>
+      <div class="metrics"><article class="metric accent"><span class="metric-label">My Bookings</span><div id="booking-count" class="metric-value">—</div></article><article class="metric"><span class="metric-label">Upcoming / Active</span><div id="active-count" class="metric-value">—</div></article><article class="metric"><span class="metric-label">Completed</span><div id="completed-count" class="metric-value">—</div></article><article class="metric"><span class="metric-label">Rental Spend</span><div id="rental-spend" class="metric-value">—</div></article></div>
+      <section class="panel" style="margin-top:16px"><div class="panel-header"><h2>My Recent Bookings</h2></div><div class="table-wrap"><table><thead><tr><th>ID</th><th>Vehicle</th><th>Dates</th><th>Status</th><th>Total</th><th>Action</th></tr></thead><tbody id="customer-bookings"><tr><td colspan="6" class="empty-state">Loading bookings...</td></tr></tbody></table></div></section>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async () => {
+  try {
+    const [profile, bookings] = await Promise.all([apiRequest("/auth/me"), apiRequest("/api/bookings/me")]);
+    if (profile.role !== "customer") window.location.href=profile.role === "admin"?"/admin/dashboard":"/staff/dashboard";
+    document.querySelector("#account-name").textContent=`${profile.full_name} / CUSTOMER`;
+    document.querySelector("#booking-count").textContent=bookings.length;
+    document.querySelector("#active-count").textContent=bookings.filter(b=>b.booking_status==="confirmed"||b.booking_status==="active").length;
+    document.querySelector("#completed-count").textContent=bookings.filter(b=>b.booking_status==="completed").length;
+    document.querySelector("#rental-spend").textContent=new Intl.NumberFormat(undefined,{style:"currency",currency:"USD"}).format(bookings.reduce((sum,b)=>sum+Number(b.total_amount),0));
+    document.querySelector("#customer-bookings").innerHTML=bookings.length?bookings.map(b=>`<tr><td>#${b.id}</td><td>${b.vehicle_id}</td><td>${b.start_date} to ${b.expected_return_date}</td><td><span class="status status-warning">${b.booking_status}</span></td><td>$${Number(b.total_amount).toFixed(2)}</td><td>${["confirmed","active"].includes(b.booking_status)?`<button class="btn btn-secondary" type="button" data-return-id="${b.id}">Request return</button>`:"—"}</td></tr>`).join(""):'<tr><td colspan="6" class="empty-state">No bookings yet</td></tr>';
+    document.querySelectorAll("[data-return-id]").forEach(button=>button.addEventListener("click",async()=>{await apiRequest(`/api/bookings/${button.dataset.returnId}/return-request`,{method:"POST"});window.location.reload();}));
+  } catch (error) {
+    if (error.status === 401) { window.location.href="/login"; return; }
+    const errorBox = document.querySelector("#customer-dashboard-error");
+    errorBox.textContent = error.message || "Your dashboard data could not be loaded.";
+    errorBox.style.display = "block";
+  }
+})();
+</script>
+{% endblock %}

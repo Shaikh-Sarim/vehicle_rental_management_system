@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Bookings | VRMS{% endblock %}
+{% block body %}
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-brand"><span class="brand-mark">VRMS</span><strong>Fleet Control</strong></div>
+    <nav class="sidebar-nav"><a href="/dashboard">Dashboard</a><a href="/vehicles">Vehicles</a><a class="active" href="/bookings">Bookings</a><a href="/customers">Customers</a><a href="/maintenance">Maintenance</a><a href="/payments">Payments</a><a data-role="admin" href="/reports">Reports</a></nav>
+  </aside>
+  <main class="main-area">
+    <header class="topbar"><button id="mobile-menu" class="btn btn-secondary mobile-menu" type="button">Menu</button><strong>Reservations</strong><button class="btn btn-secondary logout-button" type="button" data-logout>Log out</button></header>
+    <section class="page">
+      <div class="page-header"><div><h1>Bookings</h1><p>Reservation and rental workflow</p></div></div>
+      <section class="panel"><div class="panel-header"><h2>Booking History</h2></div><div class="table-wrap"><table><thead><tr><th>ID</th><th>Customer</th><th>Vehicle</th><th>Dates</th><th>Status</th><th>Total</th><th>Actions</th></tr></thead><tbody id="booking-list"><tr><td colspan="7" class="empty-state">Loading bookings...</td></tr></tbody></table></div></section>
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async () => {
+  try {
+    const profile = await apiRequest("/auth/me");
+    const rows = profile.role === "customer"
+      ? await apiRequest("/api/bookings/me")
+      : await apiRequest("/api/bookings");
+    document.querySelector("#booking-list").innerHTML = rows.length ? rows.map((booking) => {
+      const status = booking.booking_status || booking.status;
+      const actions = profile.role === "customer"
+        ? (status === "pending" || status === "confirmed" ? `<button class="btn btn-secondary" type="button" data-cancel-booking="${booking.id}">Cancel</button>` : "—")
+        : (status === "pending" ? `<button class="btn btn-primary" type="button" data-approve-booking="${booking.id}">Approve</button> <button class="btn btn-secondary" type="button" data-reject-booking="${booking.id}">Reject</button>` : status === "confirmed" ? `<button class="btn btn-primary" type="button" data-activate-booking="${booking.id}">Activate</button>` : "—");
+      return `<tr><td>#${booking.id}</td><td>${booking.customer_id ?? "—"}</td><td>${booking.vehicle_id}</td><td>${booking.start_date ?? "—"}${booking.expected_return_date ? " to " + booking.expected_return_date : ""}</td><td><span class="status status-warning">${status}</span></td><td>$${Number(booking.total_amount).toFixed(2)}</td><td>${actions}</td></tr>`;
+    }).join("") : '<tr><td colspan="7" class="empty-state">No bookings found</td></tr>';
+
+    for (const button of document.querySelectorAll("[data-cancel-booking]")) button.addEventListener("click", async () => { await apiRequest(`/api/bookings/${button.dataset.cancelBooking}/cancel`, { method:"POST", body:"{}" }); window.location.reload(); });
+    for (const button of document.querySelectorAll("[data-approve-booking]")) button.addEventListener("click", async () => { await apiRequest(`/api/bookings/${button.dataset.approveBooking}/approve`, { method:"POST" }); window.location.reload(); });
+    for (const button of document.querySelectorAll("[data-reject-booking]")) button.addEventListener("click", async () => { await apiRequest(`/api/bookings/${button.dataset.rejectBooking}/reject`, { method:"POST" }); window.location.reload(); });
+    for (const button of document.querySelectorAll("[data-activate-booking]")) button.addEventListener("click", async () => { await apiRequest(`/api/bookings/${button.dataset.activateBooking}/activate`, { method:"POST" }); window.location.reload(); });
+  } catch (error) { window.location.href="/login"; }
+})();
+</script>
+{% endblock %}

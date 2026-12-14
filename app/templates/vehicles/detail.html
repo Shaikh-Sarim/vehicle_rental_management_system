@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}Vehicle details | VRMS{% endblock %}
+{% block body_class %}role-customer{% endblock %}
+{% block body %}
+<div class="app-shell">
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-brand"><span class="brand-mark">VRMS</span><strong>My Rentals</strong></div>
+    <nav class="sidebar-nav"><a href="/customer/dashboard">Dashboard</a><a class="active" href="/vehicles">Browse Vehicles</a><a href="/bookings">My Bookings</a></nav>
+  </aside>
+  <main class="main-area">
+    <header class="topbar"><button id="mobile-menu" class="btn btn-secondary mobile-menu" type="button">Menu</button><a href="/vehicles" class="detail-back">Vehicles</a><div class="topbar-actions"><strong id="account-name">Vehicle details</strong><button class="btn btn-secondary logout-button" type="button" data-logout>Log out</button></div></header>
+    <section class="page">
+      <div id="vehicle-detail-error" class="alert alert-error" role="alert"></div>
+      <div class="product-layout">
+        <section class="product-gallery panel" aria-label="Vehicle photos">
+          <img id="product-main-image" class="product-main-image" alt="Vehicle photograph">
+          <div id="product-thumbnails" class="product-thumbnails"></div>
+        </section>
+        <section class="product-info panel">
+          <span id="product-category" class="brand-mark"></span>
+          <h1 id="product-title">Loading vehicle...</h1>
+          <p id="product-description" class="product-description"></p>
+          <p class="product-price"><strong id="product-rate"></strong> <span>/ day</span></p>
+          <span id="product-status" class="status"></span>
+          <dl class="spec-list">
+            <div><dt>Year</dt><dd id="product-year"></dd></div>
+            <div><dt>Color</dt><dd id="product-color"></dd></div>
+            <div><dt>Transmission</dt><dd id="product-transmission"></dd></div>
+            <div><dt>Fuel</dt><dd id="product-fuel"></dd></div>
+            <div><dt>Seats</dt><dd id="product-seats"></dd></div>
+          </dl>
+          <button id="product-book-button" class="btn btn-primary btn-full" type="button" hidden>Book this vehicle</button>
+        </section>
+      </div>
+    </section>
+  </main>
+</div>
+<dialog id="product-booking-dialog" class="booking-dialog">
+  <form id="product-booking-form">
+    <div class="dialog-header"><div><span class="brand-mark">New reservation</span><h2 id="product-booking-title">Book vehicle</h2></div><button id="close-product-booking" class="btn btn-secondary" type="button">Close</button></div>
+    <div class="field"><label for="product-rental-plan">Rental plan</label><select id="product-rental-plan" required></select></div>
+    <div class="field"><label for="product-start-date">Pickup date</label><input id="product-start-date" type="date" required></div>
+    <div class="field"><label for="product-return-date">Expected return date</label><input id="product-return-date" type="date" required></div>
+    <div class="field"><label for="product-payment-method">Simulated payment method</label><select id="product-payment-method"><option value="card">Card</option><option value="wallet">Wallet</option><option value="bank_transfer">Bank transfer</option></select></div>
+    <div id="product-booking-alert" class="alert alert-error"></div>
+    <button class="btn btn-primary btn-full" type="submit">Submit booking request</button>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script>
+const escapeVehicleText = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+}[character]));
+
+const vehicleId = {{ vehicle_id }};
+let currentVehicle;
+let currentProfile;
+
+(async () => {
+  try {
+    const [profile, vehicle, categories, plans] = await Promise.all([
+      apiRequest("/auth/me"),
+      apiRequest(`/api/vehicles/${vehicleId}`),
+      apiRequest("/api/categories"),
+      apiRequest("/api/rental-plans"),
+    ]);
+    currentProfile = profile;
+    currentVehicle = vehicle;
+    document.querySelector("#account-name").textContent = `${profile.full_name} / ${profile.role.toUpperCase()}`;
+    document.querySelector("#product-category").textContent = categories.find((item) => item.id === vehicle.category_id)?.name || "Vehicle";
+    document.querySelector("#product-title").textContent = `${vehicle.brand} ${vehicle.model}`;
+    document.querySelector("#product-description").textContent = vehicle.description || "A professionally maintained vehicle, prepared for your next journey.";
+    document.querySelector("#product-rate").textContent = new Intl.NumberFormat(undefined, { style:"currency", currency:"USD" }).format(vehicle.daily_rate);
+    document.querySelector("#product-year").textContent = vehicle.manufacturing_year;
+    document.querySelector("#product-color").textContent = vehicle.color;
+    document.querySelector("#product-transmission").textContent = vehicle.transmission;
+    document.querySelector("#product-fuel").textContent = vehicle.fuel_type;
+    document.querySelector("#product-seats").textContent = vehicle.seating_capacity;
+    const status = document.querySelector("#product-status");
+    status.textContent = vehicle.vehicle_status.replaceAll("_", " ");
+    status.classList.add(vehicle.vehicle_status === "available" ? "status-success" : "status-warning");
+
+    const photos = vehicle.image_paths?.length
+      ? vehicle.image_paths
+      : vehicle.image_path ? [vehicle.image_path] : ["/static/images/toyota-camry.svg"];
+    document.querySelector("#product-main-image").src = photos[0];
+    document.querySelector("#product-main-image").alt = `${vehicle.brand} ${vehicle.model}`;
+    document.querySelector("#product-thumbnails").innerHTML = photos.map((photo, index) =>
+      `<button class="product-thumbnail${index === 0 ? " selected" : ""}" type="button" data-photo-index="${index}" aria-label="View vehicle photo ${index + 1}"><img src="${escapeVehicleText(photo)}" alt=""></button>`
+    ).join("");
+    document.querySelectorAll("[data-photo-index]").forEach((button) => button.addEventListener("click", () => {
+      document.querySelector("#product-main-image").src = photos[Number(button.dataset.photoIndex)];
+      document.querySelectorAll(".product-thumbnail").forEach((thumbnail) => thumbnail.classList.remove("selected"));
+      button.classList.add("selected");
+    }));
+
+    const bookButton = document.querySelector("#product-book-button");
+    if (profile.role === "customer") {
+      bookButton.hidden = false;
+      bookButton.disabled = vehicle.vehicle_status !== "available";
+      document.querySelector("#product-booking-title").textContent = `${vehicle.brand} ${vehicle.model}`;
+      document.querySelector("#product-rental-plan").innerHTML = plans.map((plan) =>
+        `<option value="${plan.id}">${escapeVehicleText(plan.name)}</option>`
+      ).join("");
+      bookButton.addEventListener("click", () => document.querySelector("#product-booking-dialog").showModal());
+    }
+  } catch (error) {
+    const errorBox = document.querySelector("#vehicle-detail-error");
+    errorBox.textContent = error.message;
+    errorBox.style.display = "block";
+  }
+})();
+
+document.querySelector("#close-product-booking").addEventListener("click", () => document.querySelector("#product-booking-dialog").close());
+document.querySelector("#product-booking-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const alertBox = document.querySelector("#product-booking-alert");
+  alertBox.style.display = "none";
+  const paymentMethod = document.querySelector("#product-payment-method").value;
+  try {
+    const booking = await apiRequest("/api/bookings", {
+      method:"POST",
+      body:JSON.stringify({
+        customer_id:currentProfile.customer_id,
+        vehicle_id:currentVehicle.id,
+        rental_plan_id:Number(document.querySelector("#product-rental-plan").value),
+        start_date:document.querySelector("#product-start-date").value,
+        expected_return_date:document.querySelector("#product-return-date").value,
+        payment_method:paymentMethod,
+      }),
+    });
+    await apiRequest(`/api/payments/booking/${booking.id}/process`, {
+      method:"POST",
+      body:JSON.stringify({ payment_method:paymentMethod }),
+    });
+    window.location.href = "/bookings";
+  } catch (error) {
+    alertBox.textContent = error.message;
+    alertBox.style.display = "block";
+  }
+});
+</script>
+{% endblock %}

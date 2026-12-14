@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Create account | VRMS{% endblock %}
+{% block body_class %}auth-body{% endblock %}
+{% block body %}
+<section class="auth-panel" aria-labelledby="signup-title" style="width:min(520px, calc(100% - 32px))">
+  <span class="brand-mark">VRMS / Customer Access</span>
+  <h1 id="signup-title">Create account</h1>
+  <div id="signup-alert" class="alert alert-error" role="alert"></div>
+  <form id="signup-form">
+    <div class="field"><label for="full-name">Full name</label><input id="full-name" name="full_name" autocomplete="name" required></div>
+    <div class="field"><label for="signup-email">Email address</label><input id="signup-email" name="email" type="email" autocomplete="username" required></div>
+    <div class="field">
+      <label for="signup-password">Password</label>
+      <div class="password-field"><input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="8" required><button id="toggle-signup-password" class="password-toggle" type="button" aria-label="Show password" aria-pressed="false">Show</button></div>
+    </div>
+    <div class="field"><label for="phone">Phone</label><input id="phone" name="phone" autocomplete="tel" required></div>
+    <div class="field"><label for="address">Address</label><input id="address" name="address" autocomplete="street-address" required></div>
+    <div class="field"><label for="license">Driving license number</label><input id="license" name="driving_license_number" required></div>
+    <div class="field"><label for="license-expiry">License expiry</label><input id="license-expiry" name="license_expiry" type="date" required></div>
+    <button class="btn btn-primary btn-full" type="submit">Create account</button>
+  </form>
+  <p class="auth-footer">Already registered? <a href="/login">Sign in</a></p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+const signupPassword = document.querySelector("#signup-password");
+const signupToggle = document.querySelector("#toggle-signup-password");
+signupToggle.addEventListener("click", () => {
+  const showing = signupPassword.type === "text";
+  signupPassword.type = showing ? "password" : "text";
+  signupToggle.textContent = showing ? "Show" : "Hide";
+  signupToggle.setAttribute("aria-label", showing ? "Show password" : "Hide password");
+  signupToggle.setAttribute("aria-pressed", showing ? "false" : "true");
+});
+
+const signupForm = document.querySelector("#signup-form");
+signupForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const alertBox = document.querySelector("#signup-alert");
+  alertBox.style.display = "none";
+  const form = new FormData(signupForm);
+
+  try {
+    await apiRequest("/api/customers", {
+      method: "POST",
+      body: JSON.stringify(Object.fromEntries(form.entries())),
+    });
+    window.location.href = "/login?registered=1";
+  } catch (error) {
+    alertBox.textContent = error.message;
+    alertBox.style.display = "block";
+  }
+});
+</script>
+{% endblock %}
