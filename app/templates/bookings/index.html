@@ -10,7 +10,20 @@
     <header class="topbar"><button id="mobile-menu" class="btn btn-secondary mobile-menu" type="button">Menu</button><strong>Reservations</strong><button class="btn btn-secondary logout-button" type="button" data-logout>Log out</button></header>
     <section class="page">
       <div class="page-header"><div><h1>Bookings</h1><p>Reservation and rental workflow</p></div></div>
+      <div id="booking-page-error" class="alert alert-error" role="alert"></div>
+      <section id="return-requests-panel" class="panel" style="margin-bottom:16px" hidden>
+        <div class="panel-header"><h2>Customer Return Requests</h2></div>
+        <div class="table-wrap"><table><thead><tr><th>Booking</th><th>Customer</th><th>Vehicle</th><th>Rental dates</th><th>Action</th></tr></thead><tbody id="return-request-list"><tr><td colspan="5" class="empty-state">Loading return requests...</td></tr></tbody></table></div>
+      </section>
       <section class="panel"><div class="panel-header"><h2>Booking History</h2></div><div class="table-wrap"><table><thead><tr><th>ID</th><th>Customer</th><th>Vehicle</th><th>Dates</th><th>Status</th><th>Total</th><th>Actions</th></tr></thead><tbody id="booking-list"><tr><td colspan="7" class="empty-state">Loading bookings...</td></tr></tbody></table></div></section>
+      <dialog id="return-dialog" class="booking-dialog">
+        <form id="return-form">
+          <div class="dialog-header"><div><span class="brand-mark">Vehicle return</span><h2>Process return</h2></div><button class="btn btn-secondary" type="button" id="close-return">Close</button></div>
+          <div class="field"><label for="actual-return-date">Actual return date</label><input id="actual-return-date" type="date" required></div>
+          <div id="return-alert" class="alert alert-error" role="alert"></div>
+          <button class="btn btn-primary btn-full" type="submit">Complete return</button>
+        </form>
+      </dialog>
     </section>
   </main>
 </div>
@@ -18,24 +31,116 @@
 {% block scripts %}
 <script>
 (async () => {
+  const errorBox = document.querySelector("#booking-page-error");
+  const showError = (error) => {
+    errorBox.textContent = error.message || "The booking action could not be completed.";
+    errorBox.style.display = "block";
+  };
+  const runAction = async (button, request) => {
+    button.disabled = true;
+    errorBox.style.display = "none";
+    try {
+      await request();
+      window.location.reload();
+    } catch (error) {
+      showError(error);
+      button.disabled = false;
+    }
+  };
+
   try {
     const profile = await apiRequest("/auth/me");
+    const isStaff = profile.role === "admin" || profile.role === "staff";
     const rows = profile.role === "customer"
       ? await apiRequest("/api/bookings/me")
       : await apiRequest("/api/bookings");
+    const returnRequestIds = profile.role === "customer"
+      ? new Set(await apiRequest("/api/returns/requests/me"))
+      : new Set();
+    if (isStaff) {
+      document.querySelector("#return-requests-panel").hidden = false;
+      const returnRequests = await apiRequest("/api/returns/requests");
+      document.querySelector("#return-request-list").innerHTML = returnRequests.length
+        ? returnRequests.map((booking) => `<tr><td>#${booking.id}</td><td>${booking.customer_id}</td><td>${booking.vehicle_id}</td><td>${booking.start_date} to ${booking.expected_return_date}</td><td><button class="btn btn-primary" type="button" data-process-return="${booking.id}">Inspect and process</button></td></tr>`).join("")
+        : '<tr><td colspan="5" class="empty-state">No customer return requests</td></tr>';
+    }
     document.querySelector("#booking-list").innerHTML = rows.length ? rows.map((booking) => {
       const status = booking.booking_status || booking.status;
-      const actions = profile.role === "customer"
-        ? (status === "pending" || status === "confirmed" ? `<button class="btn btn-secondary" type="button" data-cancel-booking="${booking.id}">Cancel</button>` : "—")
-        : (status === "pending" ? `<button class="btn btn-primary" type="button" data-approve-booking="${booking.id}">Approve</button> <button class="btn btn-secondary" type="button" data-reject-booking="${booking.id}">Reject</button>` : status === "confirmed" ? `<button class="btn btn-primary" type="button" data-activate-booking="${booking.id}">Activate</button>` : "—");
+      let actions = "—";
+      if (profile.role === "customer") {
+        const customerActions = [];
+        if (status === "pending" || status === "confirmed") {
+          customerActions.push(`<button class="btn btn-secondary" type="button" data-cancel-booking="${booking.id}">Cancel</button>`);
+        }
+        if (status === "confirmed" || status === "active") {
+          customerActions.push(returnRequestIds.has(booking.id)
+            ? '<button class="btn btn-primary" type="button" disabled>Return requested</button>'
+            : `<button class="btn btn-primary" type="button" data-request-return="${booking.id}">Request return</button>`);
+        }
+        actions = customerActions.join(" ") || "—";
+      } else if (status === "pending") {
+        actions = `<button class="btn btn-primary" type="button" data-approve-booking="${booking.id}">Approve</button> <button class="btn btn-secondary" type="button" data-reject-booking="${booking.id}">Reject</button>`;
+      } else if (status === "confirmed") {
+        actions = `<button class="btn btn-primary" type="button" data-activate-booking="${booking.id}">Activate</button>`;
+      }
       return `<tr><td>#${booking.id}</td><td>${booking.customer_id ?? "—"}</td><td>${booking.vehicle_id}</td><td>${booking.start_date ?? "—"}${booking.expected_return_date ? " to " + booking.expected_return_date : ""}</td><td><span class="status status-warning">${status}</span></td><td>$${Number(booking.total_amount).toFixed(2)}</td><td>${actions}</td></tr>`;
     }).join("") : '<tr><td colspan="7" class="empty-state">No bookings found</td></tr>';
 
-    for (const button of document.querySelectorAll("[data-cancel-booking]")) button.addEventListener("click", async () => { await apiRequest(`/api/bookings/${button.dataset.cancelBooking}/cancel`, { method:"POST", body:"{}" }); window.location.reload(); });
-    for (const button of document.querySelectorAll("[data-approve-booking]")) button.addEventListener("click", async () => { await apiRequest(`/api/bookings/${button.dataset.approveBooking}/approve`, { method:"POST" }); window.location.reload(); });
-    for (const button of document.querySelectorAll("[data-reject-booking]")) button.addEventListener("click", async () => { await apiRequest(`/api/bookings/${button.dataset.rejectBooking}/reject`, { method:"POST" }); window.location.reload(); });
-    for (const button of document.querySelectorAll("[data-activate-booking]")) button.addEventListener("click", async () => { await apiRequest(`/api/bookings/${button.dataset.activateBooking}/activate`, { method:"POST" }); window.location.reload(); });
-  } catch (error) { window.location.href="/login"; }
+    for (const button of document.querySelectorAll("[data-cancel-booking]")) button.addEventListener("click", () => runAction(button, () => apiRequest(`/api/bookings/${button.dataset.cancelBooking}/cancel`, { method:"POST", body:"{}" })));
+    for (const button of document.querySelectorAll("[data-approve-booking]")) button.addEventListener("click", () => runAction(button, () => apiRequest(`/api/bookings/${button.dataset.approveBooking}/approve`, { method:"POST" })));
+    for (const button of document.querySelectorAll("[data-reject-booking]")) button.addEventListener("click", () => runAction(button, () => apiRequest(`/api/bookings/${button.dataset.rejectBooking}/reject`, { method:"POST" })));
+    for (const button of document.querySelectorAll("[data-activate-booking]")) button.addEventListener("click", () => runAction(button, () => apiRequest(`/api/bookings/${button.dataset.activateBooking}/activate`, { method:"POST" })));
+    for (const button of document.querySelectorAll("[data-request-return]")) button.addEventListener("click", async () => {
+      button.disabled = true;
+      errorBox.style.display = "none";
+      try {
+        await apiRequest(`/api/bookings/${button.dataset.requestReturn}/return-request`, { method:"POST" });
+        button.textContent = "Return requested";
+      } catch (error) {
+        showError(error);
+        button.disabled = false;
+      }
+    });
+
+    const returnDialog = document.querySelector("#return-dialog");
+    const returnDate = document.querySelector("#actual-return-date");
+    const returnAlert = document.querySelector("#return-alert");
+    let returnBookingId;
+    document.querySelectorAll("[data-process-return]").forEach((button) => button.addEventListener("click", () => {
+      returnBookingId = button.dataset.processReturn;
+      const today = new Date();
+      returnDate.value = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+      returnAlert.textContent = "";
+      returnAlert.style.display = "none";
+      returnDialog.showModal();
+    }));
+    document.querySelector("#close-return").addEventListener("click", () => returnDialog.close());
+    document.querySelector("#return-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const submitButton = event.currentTarget.querySelector('[type="submit"]');
+      submitButton.disabled = true;
+      returnAlert.style.display = "none";
+      try {
+        await apiRequest(`/api/bookings/${returnBookingId}/return`, {
+          method: "POST",
+          body: JSON.stringify({ actual_return_date: returnDate.value }),
+        });
+        returnDialog.close();
+        window.location.reload();
+      } catch (error) {
+        returnAlert.textContent = error.message || "The vehicle return could not be processed.";
+        returnAlert.style.display = "block";
+        submitButton.disabled = false;
+      }
+    });
+  } catch (error) {
+    if (error.status === 401) {
+      window.location.href = "/login";
+    } else {
+      showError(error);
+      console.error("Unable to load bookings:", error);
+    }
+  }
 })();
 </script>
 {% endblock %}

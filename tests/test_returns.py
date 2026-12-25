@@ -1,10 +1,13 @@
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 
+from app.api.routes.returns import list_my_return_requests, list_return_requests, request_return
 from app.database.session import SessionLocal
 from app.models.booking import Booking
+from app.models.booking_event import BookingEvent
 from app.models.customer import Customer
 from app.models.enums import BookingStatus, DurationType, VehicleStatus
 from app.models.rental_plan import RentalPlan
@@ -66,12 +69,23 @@ def test_late_return_and_duplicate_return_prevention():
         db.add(booking)
         db.commit()
 
+        customer_user = SimpleNamespace(id=user.id, customer=customer)
+        request_return(booking.id, current_user=customer_user, db=db)
+        request_return(booking.id, current_user=customer_user, db=db)
+        assert [item.id for item in list_return_requests(db)] == [booking.id]
+        assert list_my_return_requests(current_user=customer_user, db=db) == [booking.id]
+        assert db.query(BookingEvent).filter(
+            BookingEvent.booking_id == booking.id,
+            BookingEvent.event_type == "return_requested",
+        ).count() == 1
+
         service = VehicleReturnService(db)
         result = service.process_return(booking.id, date(2026, 1, 4))
 
         assert result["late_days"] == 1
         assert result["late_charge"] == 50
         assert result["booking_status"] == "completed"
+        assert list_return_requests(db) == []
 
         with pytest.raises(HTTPException) as error:
             service.process_return(booking.id, date(2026, 1, 5))
