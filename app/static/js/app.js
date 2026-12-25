@@ -8,6 +8,28 @@ function escapeHtml(value) {
   }[character]));
 }
 
+function addResponsiveTableLabels(table) {
+  const labels = Array.from(table.querySelectorAll("thead th"), (header) => header.textContent.trim());
+  table.querySelectorAll("tbody tr").forEach((row) => {
+    const cells = Array.from(row.children).filter((cell) => cell.tagName === "TD");
+    if (cells.length === 1 && cells[0].hasAttribute("colspan")) return;
+    cells.forEach((cell, index) => {
+      cell.dataset.label = labels[index] || "";
+    });
+  });
+}
+
+document.querySelectorAll("table").forEach((table) => {
+  addResponsiveTableLabels(table);
+  const body = table.tBodies[0];
+  if (body) {
+    new MutationObserver(() => addResponsiveTableLabels(table)).observe(body, {
+      childList: true,
+      subtree: true,
+    });
+  }
+});
+
 async function apiRequest(url, options = {}) {
   const response = await fetch(url, {
     credentials: "same-origin",
